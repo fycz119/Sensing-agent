@@ -12,6 +12,7 @@ def make_celery() -> Celery:
     settings = get_settings()
     app = Celery("sensing", broker=settings.redis_url, backend=settings.redis_url)
     app.conf.update(
+        imports=("app.workers.tasks",),
         task_always_eager=settings.celery_task_always_eager,
         task_eager_propagates=False,
         task_acks_late=True,

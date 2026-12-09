@@ -42,8 +42,18 @@ $COMPOSE up -d --remove-orphans
 echo "==> Service status"
 $COMPOSE ps
 
-echo "==> API health check (internal)"
-$COMPOSE exec -T backend python -c \
-  "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).read().decode())"
+echo "==> API health check (internal, retries while uvicorn starts)"
+ok=""
+for i in $(seq 1 30); do
+  if $COMPOSE exec -T backend python -c \
+    "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).read().decode())"; then
+    ok=1; break
+  fi
+  sleep 2
+done
+if [[ -z "$ok" ]]; then
+  echo "ERROR: API did not become healthy in time" >&2
+  exit 1
+fi
 
 echo "Deploy complete. Public entry: https://sensing.laizheli.cloud"
