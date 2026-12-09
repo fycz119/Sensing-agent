@@ -90,23 +90,22 @@ Final deliverable report: **`SENSING_BUILD_REPORT.md`** (repo root).
 - [x] SENSING_BUILD_REPORT.md (final deliverable)
 - [ ] VPS deployment — BLOCKED: no VPS SSH access / DNS control provided
 - [ ] Container-level acceptance (PART 18 #12/#13) — requires Docker on the VPS
-- [ ] Push final commits (`b2ea502`, `88f2a73`, + report commit) — VM has no push
-      credentials; Mac relay offline. Use bundle relay when Mac returns, or a PAT.
+- [x] Push final commits — DONE: relayed via `git bundle` to a Windows workstation
+      holding the owner's SSH key; GitHub `main` now at `12757ea` (`15c0169..12757ea`).
 
 ## Immediate next steps (in order)
 
-1. Push local commits to GitHub (bundle relay via Mac when online, or provide PAT).
-2. On VPS access: DNS A records → `./scripts/deploy.sh` → verify live services →
+1. On VPS access: DNS A records → `./scripts/deploy.sh` → verify live services →
    run container acceptance (#12 resource limits, #13 restart recovery) → VPS restore drill.
-3. Add LLM + embedding API keys; re-run intelligence; compare rule vs model quality.
-4. GitHub token; approve discovered Tier-2 candidates via the admin flow.
-5. Off-site backup cron (`OFFSITE_CMD` + rclone), monitoring/alerting.
+2. Add LLM + embedding API keys; re-run intelligence; compare rule vs model quality.
+3. GitHub token; approve discovered Tier-2 candidates via the admin flow.
+4. Off-site backup cron (`OFFSITE_CMD` + rclone), monitoring/alerting.
 
 ## Outstanding credentials / external requirements
 
 | Requirement | Status | Impact |
 |---|---|---|
-| GitHub push access from cloud VM | ❌ no SSH key / PAT on VM; Mac relay offline | Final commits local-only until relay/PAT available |
+| GitHub push access from cloud VM | ✅ resolved via Windows workstation SSH key relay | `main` pushed to `12757ea`; VM still pulls anonymously |
 | LLM API key (OpenAI-compatible or Anthropic) | ❌ not provided | Rule-based fallbacks active; all live results honestly labeled; $0 spend |
 | Remote embedding API key | ❌ not provided | Feature-hashing embeddings (dev-grade) active |
 | SMTP credentials | ❌ not provided | Email delivery skipped honestly; in-app notifications work |

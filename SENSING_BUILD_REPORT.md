@@ -202,9 +202,10 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
   the build machines.
 - ⛔ Public deployment blocked: VPS SSH access + DNS for
   `sensing.laizheli.cloud` / `api.sensing.laizheli.cloud` not provided.
-- ⛔ Git push of the last 2 commits (`b2ea502`, `88f2a73`) pending: the VM has
-  no push credentials and the Mac relay is offline. Commits are safe locally;
-  push via the proven bundle relay when the Mac is online, or with a PAT.
+- ✅ All commits pushed to GitHub `main` (`15c0169..12757ea`). The VM has no push
+  credentials, so the final commits were relayed via a `git bundle` to a Windows
+  workstation holding the owner's SSH key and pushed from there. Remote `main`
+  now matches the built tree.
 
 ## 14. Outstanding credentials
 
@@ -216,7 +217,7 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
 | GitHub token | 5000 req/h instead of anonymous 60 req/h | not provided |
 | SMTP host/user/password | email notifications | not provided (in-app works) |
 | Tier-2/3 source APIs (e.g. Crunchbase, Product Hunt) | extended source coverage | not provided |
-| Git push credential (PAT) or online Mac | pushing final commits from VM | Mac offline |
+| Git push credential | pushing final commits from VM | ✅ resolved — relayed via Windows workstation SSH key; `main` pushed |
 
 ## 15. Known limitations
 
@@ -234,13 +235,12 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
 
 ## 16. Next development priorities
 
-1. **Push final commits** (bundle relay when Mac online, or PAT).
-2. **Deploy to VPS** once SSH + DNS exist: `./scripts/deploy.sh`, then run
+1. **Deploy to VPS** once SSH + DNS exist: `./scripts/deploy.sh`, then run
    container acceptance (#12/#13) and a restore drill on the VPS.
-3. Add LLM + embedding keys; re-run intelligence on the live corpus; compare
+2. Add LLM + embedding keys; re-run intelligence on the live corpus; compare
    rule vs model outputs; watch cost dashboard.
-4. GitHub token; verify Tier-2 source candidates through the approval flow.
-5. Monitoring/alerting (health endpoint scraping, dead-letter alert, disk
+3. GitHub token; verify Tier-2 source candidates through the approval flow.
+4. Monitoring/alerting (health endpoint scraping, dead-letter alert, disk
    alerts) and off-site backup cron (`OFFSITE_CMD` + rclone).
-6. Expand sources (approved candidates), tune clustering thresholds against
+5. Expand sources (approved candidates), tune clustering thresholds against
    the growing corpus, add evaluation sets for classification/entities.
