@@ -8,7 +8,10 @@ import pytest
 
 @pytest.fixture()
 def db(tmp_path, monkeypatch):
-    monkeypatch.setenv("SENSING_DATABASE_URL", f"sqlite:///{tmp_path}/test.db")
+    # Optional: run the whole suite against a real Postgres+pgvector instance
+    # by exporting SENSING_TEST_DATABASE_URL (schema is rebuilt per test).
+    pg_url = os.environ.get("SENSING_TEST_DATABASE_URL")
+    monkeypatch.setenv("SENSING_DATABASE_URL", pg_url or f"sqlite:///{tmp_path}/test.db")
     monkeypatch.setenv("SENSING_CELERY_TASK_ALWAYS_EAGER", "true")
     monkeypatch.setenv("SENSING_OPENAI_API_KEY", "")
     monkeypatch.setenv("SENSING_ANTHROPIC_API_KEY", "")
@@ -22,6 +25,8 @@ def db(tmp_path, monkeypatch):
     from app import db as appdb
 
     appdb.reset_engine()
+    if pg_url:
+        appdb.Base.metadata.drop_all(appdb.get_engine())
     appdb.init_db()
     session = appdb.session_scope()
     yield session

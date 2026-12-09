@@ -82,11 +82,20 @@ def get_engine():
         settings = get_settings()
         kwargs: dict[str, Any] = {"pool_pre_ping": True}
         if settings.is_sqlite:
-            kwargs["connect_args"] = {"check_same_thread": False}
+            kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
         else:
             kwargs["pool_size"] = 5
             kwargs["max_overflow"] = 5
         _engine = create_engine(settings.database_url, **kwargs)
+        if settings.is_sqlite:
+            from sqlalchemy import event, text
+
+            @event.listens_for(_engine, "connect")
+            def _sqlite_pragmas(dbapi_conn, _record):
+                cursor = dbapi_conn.cursor()
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA busy_timeout=30000")
+                cursor.close()
     return _engine
 
 

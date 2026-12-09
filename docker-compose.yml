@@ -1,0 +1,179 @@
+# Sensing Global Intelligence — production compose (PART 16/17).
+# Target: 2 vCPU / 8 GB VPS. Limits are ceilings, not reservations.
+# Only Caddy publishes ports (80/443). Postgres/Redis/app ports stay internal.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-backend-env: &backend-env
+  SENSING_ENVIRONMENT: production
+  SENSING_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  SENSING_REDIS_URL: redis://redis:6379/0
+  SENSING_CELERY_TASK_ALWAYS_EAGER: "false"
+  SENSING_JWT_SECRET: ${SENSING_JWT_SECRET}
+  SENSING_CORS_ORIGINS: '["https://sensing.laizheli.cloud"]'
+  SENSING_ADMIN_EMAIL: ${SENSING_ADMIN_EMAIL}
+  SENSING_ADMIN_PASSWORD: ${SENSING_ADMIN_PASSWORD}
+  SENSING_OPENAI_API_KEY: ${SENSING_OPENAI_API_KEY:-}
+  SENSING_OPENAI_BASE_URL: ${SENSING_OPENAI_BASE_URL:-https://api.openai.com/v1}
+  SENSING_OPENAI_MODEL: ${SENSING_OPENAI_MODEL:-gpt-4o-mini}
+  SENSING_ANTHROPIC_API_KEY: ${SENSING_ANTHROPIC_API_KEY:-}
+  SENSING_ANTHROPIC_BASE_URL: ${SENSING_ANTHROPIC_BASE_URL:-https://api.anthropic.com}
+  SENSING_ANTHROPIC_MODEL: ${SENSING_ANTHROPIC_MODEL:-claude-3-5-haiku-latest}
+  SENSING_EMBEDDING_PROVIDER: ${SENSING_EMBEDDING_PROVIDER:-local}
+  SENSING_EMBEDDING_MODEL: ${SENSING_EMBEDDING_MODEL:-text-embedding-3-small}
+  SENSING_EMBEDDING_DIM: ${SENSING_EMBEDDING_DIM:-256}
+  SENSING_DAILY_LLM_BUDGET_USD: ${SENSING_DAILY_LLM_BUDGET_USD:-5.0}
+  SENSING_PER_TASK_BUDGET_USD: ${SENSING_PER_TASK_BUDGET_USD:-1.0}
+  SENSING_GITHUB_TOKEN: ${SENSING_GITHUB_TOKEN:-}
+  SENSING_SMTP_HOST: ${SENSING_SMTP_HOST:-}
+  SENSING_SMTP_PORT: ${SENSING_SMTP_PORT:-587}
+  SENSING_SMTP_USER: ${SENSING_SMTP_USER:-}
+  SENSING_SMTP_PASSWORD: ${SENSING_SMTP_PASSWORD:-}
+  SENSING_SMTP_FROM: ${SENSING_SMTP_FROM:-}
+  SENSING_SMTP_STARTTLS: ${SENSING_SMTP_STARTTLS:-true}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Tuned for a 2 GB ceiling on a shared 8 GB host.
+    command: >
+      postgres
+      -c shared_buffers=512MB
+      -c effective_cache_size=1536MB
+      -c work_mem=8MB
+      -c maintenance_work_mem=128MB
+      -c max_connections=60
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Broker data must never be evicted: noeviction + AOF persistence.
+    command: >
+      redis-server
+      --maxmemory 300mb
+      --maxmemory-policy noeviction
+      --appendonly yes
+      --appendfsync everysec
+    volumes:
+      - redisdata:/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://api.sensing.laizheli.cloud}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    mem_limit: 512m
+    logging: *default-logging
+
+  worker-ingestion:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app worker -Q ingestion -c 1 -l info --max-tasks-per-child=200
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 1536m
+    logging: *default-logging
+
+  worker-research:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app worker -Q research -c 1 -l info --max-tasks-per-child=50
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 1536m
+    logging: *default-logging
+
+  beat:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app beat -l info --schedule /app/data/celerybeat-schedule
+    environment: *backend-env
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - beatdata:/app/data
+    mem_limit: 192m
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
+    mem_limit: 128m
+    logging: *default-logging
+
+volumes:
+  pgdata:
+  redisdata:
+  beatdata:
+  caddy_data:
+  caddy_config:

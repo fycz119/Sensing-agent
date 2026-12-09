@@ -23,6 +23,8 @@ def create_app(bootstrap: bool = True) -> FastAPI:
     )
 
     from .api import admin, auth, content, dashboard, health, intel, notifications, research, sources
+    # Register Celery task definitions in-process so eager-mode triggers resolve.
+    from .workers import tasks as _worker_tasks  # noqa: F401
 
     for module in (health, auth, sources, content, research, intel, notifications, admin, dashboard):
         app.include_router(module.router)
