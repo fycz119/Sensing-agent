@@ -71,8 +71,10 @@ def _update_cost_record(db: Session, response: LLMResponse) -> None:
         select(LLMCostRecord).where(LLMCostRecord.usage_date == date, LLMCostRecord.provider == response.provider)
     ).scalar_one_or_none()
     if record is None:
-        record = LLMCostRecord(usage_date=date, provider=response.provider)
+        record = LLMCostRecord(usage_date=date, provider=response.provider,
+                               total_cost_usd=0.0, total_calls=0)
         db.add(record)
+        db.flush()
     record.total_cost_usd = round(record.total_cost_usd + response.cost_usd, 6)
     record.total_calls += 1
 

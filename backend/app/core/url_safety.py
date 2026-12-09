@@ -27,18 +27,21 @@ def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
         raise UnsafeURLError("Missing hostname")
     if host in _BLOCKED_HOSTS or host.endswith(".local") or host.endswith(".internal"):
         raise UnsafeURLError(f"Blocked internal host: {host}")
+    addr = None
     try:
         addr = ipaddress.ip_address(host)
+    except ValueError:
+        pass  # not a literal IP; resolve DNS below
+    if addr is not None:
         if not addr.is_global:
             raise UnsafeURLError(f"Non-public IP address: {host}")
-    except ValueError:
-        if resolve_dns:
-            try:
-                infos = socket.getaddrinfo(host, None)
-            except socket.gaierror:
-                raise UnsafeURLError(f"Unresolvable host: {host}")
-            for info in infos:
-                addr = ipaddress.ip_address(info[4][0])
-                if not addr.is_global:
-                    raise UnsafeURLError(f"Host resolves to non-public address: {host}")
+    elif resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except socket.gaierror:
+            raise UnsafeURLError(f"Unresolvable host: {host}")
+        for info in infos:
+            resolved = ipaddress.ip_address(info[4][0])
+            if not resolved.is_global:
+                raise UnsafeURLError(f"Host resolves to non-public address: {host}")
     return url

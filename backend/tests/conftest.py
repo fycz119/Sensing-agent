@@ -35,7 +35,7 @@ def admin(db):
     from app.core.security import hash_password
     from app.models.user import User
 
-    user = User(email="admin@test.local", password_hash=hash_password("admin-pass-123"),
+    user = User(email="admin@example.com", password_hash=hash_password("admin-pass-123"),
                 role="admin", display_name="Admin")
     db.add(user)
     db.commit()
@@ -47,7 +47,7 @@ def user(db):
     from app.core.security import hash_password
     from app.models.user import User
 
-    user = User(email="user@test.local", password_hash=hash_password("user-pass-123"),
+    user = User(email="user@example.com", password_hash=hash_password("user-pass-123"),
                 role="user", display_name="User")
     db.add(user)
     db.commit()
