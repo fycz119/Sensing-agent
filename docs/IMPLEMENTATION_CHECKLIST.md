@@ -112,7 +112,7 @@ Final deliverable report: **`SENSING_BUILD_REPORT.md`** (repo root).
 | Requirement | Status | Impact |
 |---|---|---|
 | GitHub push access from cloud VM | ✅ resolved via Windows workstation SSH key relay | `main` pushed to `12757ea`; VM still pulls anonymously |
-| LLM API key (OpenAI-compatible or Anthropic) | ❌ not provided | Rule-based fallbacks active; all live results honestly labeled; $0 spend |
+| LLM API key (OpenAI-compatible or Anthropic) | ✅ resolved — Groq free `qwen/qwen3.8-27b` | Model-grade classification live ($0); 60 articles upgraded, new ingestion uses model |
 | Remote embedding API key | ❌ not provided | Feature-hashing embeddings (dev-grade) active |
 | SMTP credentials | ❌ not provided | Email delivery skipped honestly; in-app notifications work |
 | GitHub token (optional) | ❌ | Anonymous rate limits apply (60 req/h); adapter still functional |

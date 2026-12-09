@@ -185,9 +185,10 @@ placeholder secrets, security headers at the edge, no DB/Redis exposure.
 
 Budget enforcement before every LLM call: daily cap $5.0, per-task cap $1.0
 (configurable); usage + cost recorded per call (`llm_usage`, `llm_cost_records`).
-On exhaustion: rule-based fallback, labeled. **All live verification ran with
-no API keys → actual LLM spend $0.00**; every produced record carries its
-honest method label. Remote APIs only — no local models on the VPS (PART 16).
+On exhaustion: rule-based fallback, labeled. LLM now runs on **Groq free tier
+(`qwen/qwen3.8-27b`)** — actual spend still **$0.00** (free model); every record
+carries its honest method label (`llm` vs `rules`). Remote APIs only — no local
+models on the VPS (PART 16).
 
 ## 13. Deployment status
 
@@ -226,7 +227,7 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
 | Credential | Needed for | Status |
 |---|---|---|
 | VPS SSH + DNS A records | public deployment, container acceptance | ✅ resolved — Hostinger VPS, key added, DNS live, deployed |
-| LLM API key (OpenAI-compatible or Anthropic) | model-grade classification/research/briefings | not provided (rule fallbacks active) |
+| LLM API key (OpenAI-compatible or Anthropic) | model-grade classification/research/briefings | ✅ resolved — Groq free tier, `qwen/qwen3.8-27b` via OpenAI-compatible endpoint; classification verified model-grade ($0) |
 | Remote embedding API key | production-grade semantic dedup/clustering | not provided (feature-hashing active) |
 | GitHub token | 5000 req/h instead of anonymous 60 req/h | not provided |
 | SMTP host/user/password | email notifications | not provided (in-app works) |
@@ -252,8 +253,10 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
 
 1. ~~Deploy to VPS~~ **done** (coexisting deployment live). Remaining: an
    off-site backup/restore drill on the VPS (`pg_dump` + `OFFSITE_CMD`).
-2. Add LLM + embedding keys; re-run intelligence on the live corpus; compare
-   rule vs model outputs; watch cost dashboard.
+2. ~~Add LLM keys~~ **done** (Groq free `qwen/qwen3.8-27b`); 60 articles
+   re-classified to model-grade, new ingestion uses the model automatically.
+   Remaining: finish re-classifying the older corpus; add an embedding API key
+   (needs a 256→768 vector migration + re-embed) for neural semantic clustering.
 3. GitHub token; verify Tier-2 source candidates through the approval flow.
 4. Monitoring/alerting (health endpoint scraping, dead-letter alert, disk
    alerts) and off-site backup cron (`OFFSITE_CMD` + rclone).
