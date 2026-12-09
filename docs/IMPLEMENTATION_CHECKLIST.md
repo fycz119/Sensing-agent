@@ -75,7 +75,7 @@ Final deliverable report: **`SENSING_BUILD_REPORT.md`** (repo root).
 - [x] `next build` passes (17 routes); live smoke against real backend (HTTP 200,
       dashboard serving the 447-article corpus)
 
-### Phase 7 — Production Hardening ✅ (VPS deployment itself blocked on credentials)
+### Phase 7 — Production Hardening ✅ (deployed live on Hostinger VPS)
 - [x] AuthN/AuthZ, RBAC, tenant isolation, security tests
 - [x] Secret hygiene test (no keys committed)
 - [x] docker-compose.yml (8 services, PART 16 memory ceilings, only 80/443 exposed)
@@ -86,17 +86,23 @@ Final deliverable report: **`SENSING_BUILD_REPORT.md`** (repo root).
 - [x] docs/DEPLOYMENT.md, docs/RUNBOOK.md
 - [x] **Backup/restore drill on real Postgres:** dump → PGDMP/SHA-256 checks →
       restore into new DB → 52 tables, row counts identical, pgvector md5 identical
-- [x] **109 tests pass on BOTH SQLite and real Postgres 14 + pgvector 0.8.0**
+- [x] **111 tests pass on BOTH SQLite and real Postgres 16 + pgvector** (Postgres
+      run inside the VPS backend image; includes 2 numpy/pgvector regression tests)
 - [x] SENSING_BUILD_REPORT.md (final deliverable)
-- [ ] VPS deployment — BLOCKED: no VPS SSH access / DNS control provided
-- [ ] Container-level acceptance (PART 18 #12/#13) — requires Docker on the VPS
-- [x] Push final commits — DONE: relayed via `git bundle` to a Windows workstation
-      holding the owner's SSH key; GitHub `main` now at `12757ea` (`15c0169..12757ea`).
+- [x] VPS deployment — DONE: Hostinger KVM 2, coexisting with newsnow; public
+      HTTPS `sensing.laizheli.cloud` + `api.sensing.laizheli.cloud` (200);
+      SSH key added via hPanel, DNS A records live; `docker-compose.coexist.yml`
+      example committed for reproducibility
+- [x] Container-level acceptance (PART 18 #12/#13) — DONE on VPS: ~650 MB total
+      across 7 containers, restart recovery passes (data persisted, services 200)
+- [x] Live collection verified — 558+ real articles ingested & clustered, 7
+      sources healthy; beat runs periodic collection autonomously
+- [x] Push final commits — GitHub `main` at `66a3079`; VPS pulled & rebuilt.
 
 ## Immediate next steps (in order)
 
-1. On VPS access: DNS A records → `./scripts/deploy.sh` → verify live services →
-   run container acceptance (#12 resource limits, #13 restart recovery) → VPS restore drill.
+1. ~~Deploy to VPS + container acceptance~~ DONE. Remaining: off-site backup/restore
+   drill on the VPS (`pg_dump` + `OFFSITE_CMD` + rclone).
 2. Add LLM + embedding API keys; re-run intelligence; compare rule vs model quality.
 3. GitHub token; approve discovered Tier-2 candidates via the admin flow.
 4. Off-site backup cron (`OFFSITE_CMD` + rclone), monitoring/alerting.
@@ -110,7 +116,7 @@ Final deliverable report: **`SENSING_BUILD_REPORT.md`** (repo root).
 | Remote embedding API key | ❌ not provided | Feature-hashing embeddings (dev-grade) active |
 | SMTP credentials | ❌ not provided | Email delivery skipped honestly; in-app notifications work |
 | GitHub token (optional) | ❌ | Anonymous rate limits apply (60 req/h); adapter still functional |
-| VPS SSH access + DNS for laizheli.cloud | ❌ | Deployment configs prepared & locally validated; live deployment NOT performed |
+| VPS SSH access + DNS for laizheli.cloud | ✅ resolved | Hostinger VPS deployed live (coexisting); public HTTPS 200 |
 | Product Hunt / YouTube / Reddit / X APIs | ❌ Tier 2/3 | Interfaces documented; not integrated (restricted/licensed) |
 
 ## Known limitations
@@ -121,9 +127,9 @@ Final deliverable report: **`SENSING_BUILD_REPORT.md`** (repo root).
 - SQLite dev mode is single-writer; WAL + 30 s busy timeout added for concurrent
   dev processes. Production uses Postgres.
 - PDF export of reports is via browser print (Markdown export is native).
-- Docker is not installed on the dev machines; container-level acceptance
-  criteria (12–13) can only be verified on the target VPS. Criterion 14
-  (backup/restore) WAS verified on a real local Postgres 14 + pgvector 0.8.0.
+- Container-level acceptance (12–13) verified on the Hostinger VPS (~650 MB total,
+  restart recovery passes). Criterion 14 (backup/restore) verified on real
+  Postgres; an off-site VPS restore drill remains as a follow-up.
 - HN adapter stores discussion links + titles only (API provides no article body).
 - Google Research Blog RSS currently 503 server-side (external issue).
 - `CREATE EXTENSION vector` needs superuser on PG ≤ 16 (compose POSTGRES_USER is

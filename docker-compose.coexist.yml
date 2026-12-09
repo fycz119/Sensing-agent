@@ -1,0 +1,35 @@
+# Coexistence deployment override (example).
+#
+# Use this when the target VPS ALREADY runs a host-level reverse proxy
+# (e.g. a host Caddy/Nginx owning ports 80/443 for other sites). It disables
+# Sensing's bundled containerized Caddy and binds the app ports to loopback
+# only, so the host proxy can front them without port conflicts.
+#
+# To apply on the VPS:
+#   cp docker-compose.coexist.yml docker-compose.override.yml
+#   docker compose build && docker compose up -d
+#
+# Then append site blocks to the HOST proxy config, e.g. for host Caddy
+# (/etc/caddy/Caddyfile), and reload it:
+#
+#   sensing.laizheli.cloud {
+#       reverse_proxy 127.0.0.1:3000
+#   }
+#   api.sensing.laizheli.cloud {
+#       reverse_proxy 127.0.0.1:8000
+#   }
+#
+#   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+#
+# DNS: add A records `sensing` and `api.sensing` pointing at the VPS IP.
+# This is exactly how the live deployment coexists with the pre-existing
+# `newsnow` service on laizheli.cloud (zero disruption to it).
+services:
+  caddy:
+    profiles: ["edge-disabled"]
+  backend:
+    ports:
+      - "127.0.0.1:8000:8000"
+  frontend:
+    ports:
+      - "127.0.0.1:3000:3000"

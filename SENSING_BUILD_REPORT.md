@@ -191,27 +191,41 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
 
 ## 13. Deployment status
 
-**NOT DEPLOYED — configuration complete and locally validated.** Honest state:
+**DEPLOYED & LIVE on a Hostinger VPS (coexisting with an existing service).**
 
-- ✅ Compose/Caddy/Dockerfiles/scripts written; YAML/shell syntax validated.
-- ✅ Real Postgres 14 + pgvector 0.8.0 installed on the build VM: migrations,
-  full test suite, and backup/restore drill executed against it (§10).
-- ✅ Backend + frontend ran live on the VM and served the real corpus.
-- ⛔ Container-level acceptance (PART 18 #12 resource limits under load, #13
-  restart recovery in containers) **pending the target VPS** — no Docker on
-  the build machines.
-- ⛔ Public deployment blocked: VPS SSH access + DNS for
-  `sensing.laizheli.cloud` / `api.sensing.laizheli.cloud` not provided.
-- ✅ All commits pushed to GitHub `main` (`15c0169..12757ea`). The VM has no push
-  credentials, so the final commits were relayed via a `git bundle` to a Windows
-  workstation holding the owner's SSH key and pushed from there. Remote `main`
-  now matches the built tree.
+- ✅ Target: Hostinger KVM 2 (2 vCPU / 7.7 GB / 96 GB), Ubuntu 26.04.1,
+  Docker 29.10.1 + Compose v5.8.1, IP `187.77.154.185` ( Kuala Lumpur ).
+  SSH key `id_ed25519_hostinger` added via hPanel; alias `sensing-vps`.
+- ✅ Public HTTPS (host Caddy terminates TLS, auto-cert):
+  - Frontend `https://sensing.laizheli.cloud/` → 200
+  - API `https://api.sensing.laizheli.cloud/healthz` → 200
+  - DNS A records `sensing` / `api.sensing` → VPS added in Hostinger DNS.
+- ✅ **Coexistence**: the VPS already ran `newsnow` (127.0.0.1:4444) behind a
+  host Caddy serving `laizheli.cloud`. Sensing's bundled Caddy is disabled via
+  `docker-compose.override.yml` (`profiles: [edge-disabled]`); backend/frontend
+  bind loopback (8000/3000) and two site blocks were appended to the host
+  Caddyfile. `laizheli.cloud` (newsnow) stays 200 — zero disruption.
+- ✅ **Full test suite on real Postgres 16 + pgvector: 111 passed** (run inside
+  the VPS backend image against a `sensing_test` database, incl. both numpy
+  regression tests).
+- ✅ **Live collection verified**: `collect_all` ingested real articles
+  (Google Research / OpenAI / Hugging Face 100 each, arXiv 50, HN 48, GitHub
+  Trending 43; 558+ articles after scheduled runs), clustered into events;
+  7 sources healthy, 5 degraded (transient rate-limits). Beat runs periodic
+  collection autonomously.
+- ✅ Container acceptance: resource snapshot ~650 MB total across 7 containers
+  (well under 7.7 GB), CPU near-idle; **restart recovery** passes (api/frontend
+  200 after `compose restart`, data persisted, worker re-ready).
+- ✅ All fixes committed + pushed to GitHub `main` (latest `66a3079`); VPS
+  pulled and rebuilt. Production bugs found & fixed during deployment:
+  requirements.txt line-merge, Celery task imports, deploy health-check race,
+  pgvector numpy truth-value ambiguity, and numpy float32 JSON serialization.
 
 ## 14. Outstanding credentials
 
 | Credential | Needed for | Status |
 |---|---|---|
-| VPS SSH + DNS A records | public deployment, container acceptance | not provided |
+| VPS SSH + DNS A records | public deployment, container acceptance | ✅ resolved — Hostinger VPS, key added, DNS live, deployed |
 | LLM API key (OpenAI-compatible or Anthropic) | model-grade classification/research/briefings | not provided (rule fallbacks active) |
 | Remote embedding API key | production-grade semantic dedup/clustering | not provided (feature-hashing active) |
 | GitHub token | 5000 req/h instead of anonymous 60 req/h | not provided |
@@ -227,7 +241,8 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
 3. Google Research Blog RSS currently 503 server-side; source auto-health will
    keep retrying/pausing per policy.
 4. GitHub trending collected anonymously (60 req/h ceiling).
-5. Container resource behavior under load unmeasured (no Docker here).
+5. Container resource behavior measured on the VPS: ~650 MB total, near-idle
+   CPU at current corpus size; headroom remains for growth.
 6. SQLite dev mode is single-writer (WAL + 30 s busy timeout mitigate); prod
    uses Postgres.
 7. Briefings/reports without LLM keys are extractive/template — useful but not
@@ -235,8 +250,8 @@ honest method label. Remote APIs only — no local models on the VPS (PART 16).
 
 ## 16. Next development priorities
 
-1. **Deploy to VPS** once SSH + DNS exist: `./scripts/deploy.sh`, then run
-   container acceptance (#12/#13) and a restore drill on the VPS.
+1. ~~Deploy to VPS~~ **done** (coexisting deployment live). Remaining: an
+   off-site backup/restore drill on the VPS (`pg_dump` + `OFFSITE_CMD`).
 2. Add LLM + embedding keys; re-run intelligence on the live corpus; compare
    rule vs model outputs; watch cost dashboard.
 3. GitHub token; verify Tier-2 source candidates through the approval flow.
