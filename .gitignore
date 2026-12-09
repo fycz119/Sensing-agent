@@ -16,6 +16,7 @@ htmlcov/
 
 # Databases / local state
 *.db
+*.db-journal
 *.sqlite3
 backend/data/
 
