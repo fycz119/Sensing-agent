@@ -87,7 +87,7 @@ def match_or_create_event(db: Session, article: Article, embedding: list[float],
         n = db.execute(select(EventArticle).where(EventArticle.event_id == event.id)).scalars().all()
         count = len(n) + 1
         if event.centroid is not None:
-            event.centroid = [(old * (count - 1) + new) / count
+            event.centroid = [(float(old) * (count - 1) + new) / count
                               for old, new in zip(list(event.centroid), embedding)]
         else:
             event.centroid = embedding

@@ -35,10 +35,11 @@ def hashing_embed(text: str, dim: int = 256) -> list[float]:
 
 
 def cosine(a: list[float], b: list[float]) -> float:
-    # pgvector returns numpy arrays on Postgres; normalize to plain lists so
-    # truth-value / len checks never hit "ambiguous array" ValueError.
-    a = list(a) if a is not None else []
-    b = list(b) if b is not None else []
+    # pgvector returns numpy arrays on Postgres; coerce to plain Python floats
+    # so truth-value checks never hit "ambiguous array" ValueError AND results
+    # stay JSON-serializable (numpy float32 leaking into JSON columns raises).
+    a = [float(x) for x in a] if a is not None else []
+    b = [float(x) for x in b] if b is not None else []
     if not a or not b or len(a) != len(b):
         return 0.0
     dot = sum(x * y for x, y in zip(a, b))

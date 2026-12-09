@@ -151,6 +151,7 @@ class TestClustering:
         emb2 = embedder.embed_one(f"{a2.title}\n{a2.summary}")
         event2 = clustering.match_or_create_event(db, a2, emb2, ids2)
         assert event2.id == event1.id
+        db.commit()  # force JSON flush of match rationale: numpy float32 must not leak
 
     def test_unrelated_articles_separate_events(self, db):
         s = make_source(db)
