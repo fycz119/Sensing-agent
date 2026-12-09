@@ -49,7 +49,7 @@ def match_or_create_event(db: Session, article: Article, embedding: list[float],
     best_score = 0.0
     best_rationale: dict = {}
     for event in candidates:
-        cos = cosine(embedding, list(event.centroid)) if event.centroid else 0.0
+        cos = cosine(embedding, list(event.centroid)) if event.centroid is not None else 0.0
         event_entity_ids = set(db.execute(
             select(EventEntity.entity_id).where(EventEntity.event_id == event.id)
         ).scalars().all())
@@ -86,7 +86,7 @@ def match_or_create_event(db: Session, article: Article, embedding: list[float],
         event.last_updated_at = now
         n = db.execute(select(EventArticle).where(EventArticle.event_id == event.id)).scalars().all()
         count = len(n) + 1
-        if event.centroid:
+        if event.centroid is not None:
             event.centroid = [(old * (count - 1) + new) / count
                               for old, new in zip(list(event.centroid), embedding)]
         else:

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
+
 from app.agents import clustering, dedup, intelligence, scoring
 from app.agents.entities import extract_entities, resolve_entity
 from app.db import utcnow
@@ -27,6 +29,17 @@ def make_source(db):
     db.add(s)
     db.flush()
     return s
+
+
+def test_cosine_handles_numpy_arrays():
+    """pgvector returns numpy arrays on Postgres; cosine must normalize them
+    instead of raising 'truth value of an array is ambiguous'."""
+    np = pytest.importorskip("numpy")
+    a = np.array([1.0, 0.0, 0.0])
+    assert cosine(a, np.array([1.0, 0.0, 0.0])) == 1.0
+    assert cosine(a, np.array([0.0, 1.0, 0.0])) == 0.0
+    assert cosine(None, a) == 0.0
+    assert cosine(np.array([]), a) == 0.0
 
 
 class TestClassification:
@@ -117,6 +130,27 @@ class TestClustering:
         assert event2.id == event1.id
         links = db.query(EventArticle).filter_by(event_id=event1.id).count()
         assert links == 2
+
+    def test_cluster_after_centroid_db_roundtrip(self, db):
+        """Regression: pgvector returns numpy arrays on Postgres. A centroid
+        reloaded from the DB (not the identity map) must not break truth-value
+        checks — `if event.centroid` / `if not a` raised "truth value of an
+        array is ambiguous". commit + expire_all forces a real DB re-fetch."""
+        s = make_source(db)
+        embedder = EmbeddingService()
+        a1 = make_article(db, s, "New speculative decoding technique for LLM inference",
+                          "vLLM speculative decoding improves inference throughput")
+        ids1 = {resolve_entity(db, e).id for e in extract_entities(a1.title, a1.summary)}
+        emb1 = embedder.embed_one(f"{a1.title}\n{a1.summary}")
+        event1 = clustering.match_or_create_event(db, a1, emb1, ids1)
+        db.commit()
+        db.expire_all()  # centroid now reloaded from DB (numpy array on Postgres)
+        a2 = make_article(db, s, "vLLM speculative decoding benchmark results",
+                          "Independent benchmark of vLLM speculative decoding inference")
+        ids2 = {resolve_entity(db, e).id for e in extract_entities(a2.title, a2.summary)}
+        emb2 = embedder.embed_one(f"{a2.title}\n{a2.summary}")
+        event2 = clustering.match_or_create_event(db, a2, emb2, ids2)
+        assert event2.id == event1.id
 
     def test_unrelated_articles_separate_events(self, db):
         s = make_source(db)
