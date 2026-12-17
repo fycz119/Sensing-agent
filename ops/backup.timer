@@ -1,0 +1,16 @@
+[Unit]
+Description=Run the Sensing backup nightly
+Documentation=file:/opt/Sensing-agent/docs/RUNBOOK.md
+
+[Timer]
+# Server local time (the production VPS runs UTC). Change the hour if needed.
+OnCalendar=*-*-* 03:15:00
+# If the host was off at 03:15, run once after boot.
+Persistent=true
+# Spread load and off-site API calls over a 30 minute window.
+RandomizedDelaySec=30m
+AccuracySec=1m
+Unit=backup.service
+
+[Install]
+WantedBy=timers.target

@@ -70,6 +70,8 @@ stay `PENDING_REVIEW` until an admin approves them in **Sources → Approval**.
 docker compose ps                      # all services Up / healthy
 curl -s https://api.sensing.laizheli.cloud/healthz
 curl -s https://api.sensing.laizheli.cloud/readyz
+./scripts/check-public-api.sh          # overview + six public endpoints return 200
+./scripts/verify-backup.sh             # latest backup age/size/integrity
 ```
 
 Log in at `https://sensing.laizheli.cloud` with the bootstrap admin, open
@@ -97,24 +99,36 @@ first, pause low-priority analysis, protect ingestion + database.
 No local LLM/embedding models run on the VPS — remote APIs only (or the
 built-in lightweight feature-hashing embedder).
 
-## 6. Backups
+## 6. Backups, verification and monitoring
 
 ```bash
 ./scripts/backup.sh                    # dumps to ./backups, keeps newest 14
+./scripts/verify-backup.sh             # age, size, PGDMP, sha256, pg_restore -l
+DRILL=1 ./scripts/verify-backup.sh     # non-destructive restore drill
 ```
 
-- Custom-format `pg_dump` (compressed), integrity-checked (`PGDMP` magic),
-  SHA-256 sidecar, rotation by `BACKUP_KEEP` (default 14).
-- Cron example (03:15 UTC daily):
-  ```
-  15 3 * * * cd /opt/Sensing-agent && ./scripts/backup.sh >> backups/backup.log 2>&1
-  ```
-- **Off-site**: set `OFFSITE_CMD` to a command that receives the dump path,
-  e.g. with rclone configured against S3/B2:
+- Custom-format `pg_dump` (compressed), `PGDMP` magic check,
+  `pg_restore -l` readability check, SHA-256 sidecar, rotation by
+  `BACKUP_KEEP`/`KEEP` (default 14; keep 14–30), `flock` against concurrent
+  runs, free-space pre-check (`BACKUP_MIN_FREE_MB`) and non-zero exit on
+  failure.
+- Optional `EXTRA_PATHS` (space-separated files/dirs) adds a validated
+  `*_extra.tar.gz`. `.env`/`*.pem`/`*.key`/secret paths are excluded by
+  default; `EXTRA_INCLUDE_SECRETS=1` is only for encrypted/offline archives.
+- **Off-site**: `OFFSITE_CMD` receives each artifact path as `$1`, e.g. with
+  rclone configured against S3/B2:
   ```bash
   OFFSITE_CMD='rclone copy "$1" remote:sensing-backups/' ./scripts/backup.sh
   ```
   Keep at least one copy off the VPS. Test off-site restores quarterly.
+- **Alerts**: optional `ALERT_CMD` receives status (`success`/`failure`) and
+  message as `$1`/`$2`. Do not hard-code webhook secrets in Git; put them in
+  `/etc/sensing-ops.env` (mode 0600).
+- **Schedule**: install `ops/backup.service` + `ops/backup.timer`
+  (nightly, `Persistent=true`, randomized delay) and
+  `ops/monitoring.service` + `ops/monitoring.timer` (every 5 minutes). See
+  RUNBOOK §5 for the exact install commands, cron equivalent
+  (`ops/crontab.example`), RPO/RTO, drill and rollback procedures.
 
 ## 7. Restore (non-destructive)
 
@@ -146,3 +160,117 @@ before major upgrades: `./scripts/backup.sh`.
 > The compose `POSTGRES_USER` is a superuser inside the official image, so
 > this works out of the box. On managed databases (RDS etc.), pre-create the
 > extension with an admin role before the first migration.
+
+## 10. Host Caddy allowlist for the public read-only API
+
+The production edge is the **host Caddy** (`/etc/caddy/Caddyfile`), not the
+containerized Caddy in `infrastructure/caddy/Caddyfile`. The repository's
+containerized Caddyfile is intentionally left unchanged; this section only
+documents the host configuration needed for the `/sensing` bridge page.
+
+Allow only `overview` plus the six read-only content endpoints
+(`briefings`, `events`, `trends`, `startups`, `opportunities`, `research`).
+Do not expose `/api/admin`, `/api/auth`, `/docs`, `/openapi.json`, `/redoc`
+or arbitrary `/api/public/*` paths.
+
+Merge the following handle blocks into the existing
+`api.sensing.laizheli.cloud` site, keeping its TLS/header directives. Caddy
+evaluates `handle` blocks in order, so the seven public proxies must come
+before the `/api/public/*` 404. This host is a read-only public API edge:
+everything else (admin/auth/docs/health/unknown paths) intentionally returns
+404. Use `127.0.0.1:8000` directly or a separate internal hostname for health
+/admin checks.
+
+```caddyfile
+api.sensing.laizheli.cloud {
+    encode zstd gzip
+    # keep the existing Strict-Transport-Security / nosniff / frame-options headers
+
+    handle /api/public/overview* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle /api/public/briefings* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle /api/public/events* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle /api/public/trends* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle /api/public/startups* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle /api/public/opportunities* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle /api/public/research* {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    handle /docs {
+        respond 404
+    }
+    handle /docs/* {
+        respond 404
+    }
+    handle /redoc {
+        respond 404
+    }
+    handle /redoc/* {
+        respond 404
+    }
+    handle /openapi.json {
+        respond 404
+    }
+    handle /api/public/* {
+        respond 404
+    }
+
+    # Read-only public edge: do not add a broad proxy fallback here.
+    handle {
+        respond 404
+    }
+}
+```
+
+This catch-all 404 is intentional. Do not expose `/api/admin`, `/api/auth`,
+`/healthz`, `/readyz` or future routes through this hostname; use localhost or
+a separate internal service for those checks. The `/sensing` bridge page uses
+`laizheli.cloud/api/sensing/*`, not this host, so it remains available.
+
+Apply with a backup and validation step:
+
+```bash
+sudo cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak.$(date -u +%Y%m%dT%H%M%SZ)"
+sudoedit /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile
+# On this VPS Caddy is managed outside systemd; use the admin API reload:
+sudo caddy reload --config /etc/caddy/Caddyfile
+# If your installation runs Caddy as a systemd unit instead:
+# sudo systemctl reload caddy
+```
+
+Verify the edge allowlist and the 404 fallback:
+
+```bash
+./scripts/check-public-api.sh
+PUBLIC_BASE=https://api.sensing.laizheli.cloud ./scripts/check-public-api.sh
+curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/docs          # 404
+curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/openapi.json  # 404
+curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/api/admin     # 404
+curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/api/auth      # 404
+curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/healthz       # 404 on public edge
+curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/api/public/evil # 404
+```
+
+Rollback:
+
+```bash
+sudo cp /etc/caddy/Caddyfile.bak.<timestamp> /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo caddy reload --config /etc/caddy/Caddyfile
+```
+
+If validation fails, do **not** reload; restore the backup first. The
+containerized Caddyfile in this repo is not part of this host-edge change.

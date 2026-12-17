@@ -8,6 +8,8 @@ All commands run from the repo root on the VPS unless noted.
 ```bash
 docker compose ps                          # everything Up; postgres/redis/backend healthy
 curl -s https://api.sensing.laizheli.cloud/readyz
+./scripts/check-public-api.sh              # overview + six public endpoints return 200
+./scripts/verify-backup.sh                 # latest dump: age, size, sha256, pg_restore -l
 docker stats --no-stream                   # memory vs limits (DEPLOYMENT.md §5)
 df -h                                      # disk: pgdata volume + backups
 ```
@@ -97,17 +99,163 @@ Full host reboot: services come back via `restart: unless-stopped`; run the
 §1 checklist afterwards. Acceptance-tested behavior: workers resume from
 DB state, beat re-fires schedules, no duplicate ingestion (idempotency keys).
 
-## 5. Backup / restore drill (quarterly)
+## 5. Backup, verification, restore & monitoring
+
+### 5.1 What is backed up
+
+- **Default**: one logical PostgreSQL dump (`pg_dump -Fc`) per run, with a
+  `PGDMP` magic check, `pg_restore -l` readability check, SHA-256 sidecar and
+  rotation. Default behaviour is unchanged: no extra files unless configured.
+- **Optional files**: set `EXTRA_PATHS` to space-separated files/directories
+  (for example `/opt/newsnow-data /opt/Sensing-agent/infrastructure`). Each
+  run also writes `<db>_<timestamp>_extra.tar.gz` plus SHA-256 and validates
+  it with `tar -tzf`.
+- `.env`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*` and `secrets` paths are
+  **excluded by default**. If you must include them, set
+  `EXTRA_INCLUDE_SECRETS=1` and encrypt the archive and keep it offline; do
+  not put secrets in Git or in an unencrypted off-site bucket.
+- `BACKUP_DIR` defaults to `./backups` (git-ignored). Backups are never
+  committed.
+
+### 5.2 Scheduling (systemd, recommended)
 
 ```bash
-./scripts/backup.sh
+sudo install -m 0644 ops/backup.service ops/backup.timer /etc/systemd/system/
+sudo install -m 0600 ops/sensing-ops.env.example /etc/sensing-ops.env
+sudoedit /etc/sensing-ops.env          # BACKUP_DIR, BACKUP_KEEP, OFFSITE_CMD, ALERT_CMD, EXTRA_PATHS
+sudo systemctl daemon-reload
+sudo systemctl enable --now backup.timer
+systemctl list-timers backup.timer
+journalctl -u backup.service -n 100 --no-pager
+```
+
+The timer runs nightly at 03:15 server time (the production VPS is UTC),
+with `Persistent=true` (catch up after downtime) and a 30-minute randomized
+delay. `BACKUP_KEEP` defaults to 14; keep 14–30 copies. The script uses
+`flock`, checks free space (`BACKUP_MIN_FREE_MB`, default 1024 MB), logs to
+`$BACKUP_DIR/backup.log` and journald, and exits non-zero on failure.
+
+Cron equivalent (non-systemd hosts): see `ops/crontab.example` or:
+
+```cron
+# In cron files, % must be escaped as \% (it otherwise means newline).
+15 3 * * * root cd /opt/Sensing-agent && sleep $((RANDOM \% 1800)) && ./scripts/backup.sh 2>&1 | logger -t sensing-backup
+*/5 * * * * root cd /opt/Sensing-agent && ./ops/monitoring.sh 2>&1 | logger -t sensing-monitoring
+```
+
+### 5.3 Verification
+
+```bash
+./scripts/verify-backup.sh                       # newest dump + age check (26h default)
+BACKUP_MAX_AGE_HOURS=0 ./scripts/verify-backup.sh backups/<file>.dump
+ALLOW_STALE=1 ./scripts/verify-backup.sh         # report age without failing
+DRILL=1 ./scripts/verify-backup.sh               # restore drill into a temporary DB
+DRILL=1 DRILL_KEEP=1 ./scripts/verify-backup.sh  # keep the temporary DB for inspection
+```
+
+`verify-backup.sh` checks SHA-256, `PGDMP`, `pg_restore -l`, prints
+`backup=`, `size_bytes=`, `age_hours=` and per-check results, and exits
+non-zero on failure. `DRILL=1` creates a uniquely named
+`sensing_verify_<timestamp>_<pid>` database, restores into it, checks the
+`vector` extension and row counts for core tables, then drops it. It never
+restores over the production database. If a drill is interrupted, find and
+drop leftovers manually:
+
+```bash
+docker compose exec -T postgres psql -U sensing -d postgres \
+  -c "SELECT datname FROM pg_database WHERE datname LIKE 'sensing_verify_%';"
+# DROP DATABASE "<name>";  -- only after confirming it is a drill database
+```
+
+### 5.4 Off-site copies
+
+Set `OFFSITE_CMD` to a command (run via `bash -c`) that receives each
+artifact path as `$1` (the dump and, when enabled, the extra archive):
+
+```bash
+OFFSITE_CMD='rclone copy "$1" remote:sensing-backups/' ./scripts/backup.sh
+```
+
+Rotation happens **after** off-site copies succeed, so a failed off-site run
+keeps the old local backups. Keep at least one copy off the VPS; test a
+restore from the off-site copy quarterly. Use provider-side encryption or
+`rclone crypt`/`age` if archives contain anything sensitive.
+
+### 5.5 RPO / RTO
+
+- Database and optional files: **RPO ≤ 24 hours** with the nightly timer;
+  **RTO ≤ 2 hours** for a verified restore and manual cutover.
+- Redis is a broker/cache and is not backed up; durable task state is in
+  Postgres. The beat schedule volume is also not part of the DB dump.
+- If a tighter RPO is required, run the backup timer more often (for example
+  every 6 hours) or add PostgreSQL WAL archiving. WAL archiving is **not**
+  implemented in this repo; do not claim a shorter RPO without it.
+
+### 5.6 Monitoring and alerts
+
+```bash
+sudo install -m 0644 ops/monitoring.service ops/monitoring.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now monitoring.timer
+journalctl -u monitoring.service -n 100 --no-pager
+DRY_RUN=1 ./ops/monitoring.sh            # run checks without sending alerts
+```
+
+`monitoring.sh` is read-only and checks:
+
+- docker compose container state/health for `MONITOR_SERVICES` (default:
+  postgres, redis, backend, frontend, both workers, beat);
+- PostgreSQL `pg_isready` and connection usage vs `max_connections`;
+- disk usage for `DISK_PATHS` (default `/`);
+- newest dump age vs `BACKUP_MAX_AGE_HOURS` (default 26);
+- optional `PUBLIC_URLS` / `LOCAL_URLS` (empty by default; only configured
+  URLs are checked, no internal scanning). If you use the containerized
+  Caddy instead of host Caddy, add `caddy` to `MONITOR_SERVICES`.
+
+It exits non-zero on failure and calls `ALERT_CMD` with status and message
+when configured. Example alert command:
+
+```bash
+ALERT_CMD='logger -t sensing-alert "$1: $2"'
+```
+
+Use an external monitor (UptimeRobot, healthchecks.io, etc.) for
+`https://laizheli.cloud/`, `/sensing`, the Sensing frontend and
+`/api/public/overview`. Host-local monitoring cannot alert you if the host or
+its network is down; use the external monitor as the dead-man's switch and
+this script for container/DB/disk/backup-age detail.
+
+### 5.7 Restore drill (quarterly) and full restore
+
+Quarterly: run `DRILL=1 ./scripts/verify-backup.sh`, record the date, dump
+name, row counts and result. This proves the backup is restorable without
+touching production.
+
+Full restore/cutover only during a maintenance window:
+
+```bash
 ./scripts/restore.sh backups/<latest>.dump   # restores into sensing_restore_<ts>
 ```
 
-Verify row counts printed by the script. Cutover only during a maintenance
-window, following the script's printed steps (stop apps → rename or repoint
-→ `./scripts/deploy.sh` → health check). Keep the old database until the
-cutover is verified.
+Verify row counts printed by the script, then follow its printed steps (stop
+apps → rename or repoint → `./scripts/deploy.sh` → health check). Keep the old
+database until the cutover is verified, then drop it manually.
+
+### 5.8 Rollback
+
+- Backup/monitoring code: `git revert <commit>` (or check out the previous
+  `scripts/backup.sh` / `ops/` files) and redeploy from Git.
+- Scheduled jobs: `sudo systemctl disable --now backup.timer monitoring.timer`,
+  then remove `/etc/systemd/system/{backup,monitoring}.{service,timer}` and
+  `sudo systemctl daemon-reload`. For cron, remove the lines from
+  `/etc/cron.d/sensing-ops` or root's crontab.
+- Bad configuration: unset `ALERT_CMD`/`OFFSITE_CMD` or restore the previous
+  `/etc/sensing-ops.env`; the next timer run uses it.
+- Bad backup: old dumps are retained until rotation, and rotation only runs
+  after off-site success. Restore the previous known-good dump with
+  `restore.sh`; never delete the current database or volume.
+- Host Caddy changes: see DEPLOYMENT.md §10 for the backup/validate/reload
+  rollback sequence.
 
 ## 6. Manual job triggers (admin UI or API)
 
