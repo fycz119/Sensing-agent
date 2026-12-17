@@ -1,0 +1,14 @@
+[Unit]
+Description=Run the Sensing monitoring check every 5 minutes
+Documentation=file:/opt/Sensing-agent/docs/RUNBOOK.md
+
+[Timer]
+OnBootSec=2min
+# Change to 10min/15min if a quieter schedule is preferred.
+OnUnitActiveSec=5min
+AccuracySec=30s
+RandomizedDelaySec=30s
+Unit=monitoring.service
+
+[Install]
+WantedBy=timers.target

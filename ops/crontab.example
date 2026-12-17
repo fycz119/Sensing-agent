@@ -1,0 +1,15 @@
+# Cron equivalent for hosts without systemd.
+# Install as /etc/cron.d/sensing-ops (root-owned, mode 0644) or merge into
+# root's crontab (then omit the "root" user column below).
+#
+# Reads optional /etc/sensing-ops.env (same variables as the systemd units).
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Nightly backup at 03:15 with up to 30 minutes of random delay.
+# Note: % is escaped as \% because cron treats unescaped % as a newline.
+# Output goes to journald via logger; scripts also keep $BACKUP_DIR/backup.log.
+15 3 * * * root cd /opt/Sensing-agent || exit 1; if [ -f /etc/sensing-ops.env ]; then set -a; . /etc/sensing-ops.env; set +a; fi; sleep $((RANDOM \% 1800)); ./scripts/backup.sh 2>&1 | logger -t sensing-backup
+
+# Monitoring every 5 minutes (use */10 or */15 if preferred).
+*/5 * * * * root cd /opt/Sensing-agent || exit 1; if [ -f /etc/sensing-ops.env ]; then set -a; . /etc/sensing-ops.env; set +a; fi; ./ops/monitoring.sh 2>&1 | logger -t sensing-monitoring

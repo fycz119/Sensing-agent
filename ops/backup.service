@@ -1,0 +1,17 @@
+[Unit]
+Description=Sensing nightly database and file backup
+Documentation=file:/opt/Sensing-agent/docs/RUNBOOK.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/Sensing-agent
+EnvironmentFile=-/etc/sensing-ops.env
+ExecStart=/opt/Sensing-agent/scripts/backup.sh
+User=root
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
+StandardOutput=journal
+StandardError=journal
