@@ -173,71 +173,27 @@ Allow only `overview` plus the six read-only content endpoints
 Do not expose `/api/admin`, `/api/auth`, `/docs`, `/openapi.json`, `/redoc`
 or arbitrary `/api/public/*` paths.
 
-Merge the following handle blocks into the existing
-`api.sensing.laizheli.cloud` site, keeping its TLS/header directives. Caddy
-evaluates `handle` blocks in order, so the seven public proxies must come
-before the `/api/public/*` 404. This host is a read-only public API edge:
-everything else (admin/auth/docs/health/unknown paths) intentionally returns
-404. Use `127.0.0.1:8000` directly or a separate internal hostname for health
-/admin checks.
+Merge a matcher and handle block into the existing
+`api.sensing.laizheli.cloud` site, keeping its TLS/header directives:
 
 ```caddyfile
 api.sensing.laizheli.cloud {
     encode zstd gzip
-    # keep the existing Strict-Transport-Security / nosniff / frame-options headers
 
-    handle /api/public/overview* {
-        reverse_proxy 127.0.0.1:8000
-    }
-    handle /api/public/briefings* {
-        reverse_proxy 127.0.0.1:8000
-    }
-    handle /api/public/events* {
-        reverse_proxy 127.0.0.1:8000
-    }
-    handle /api/public/trends* {
-        reverse_proxy 127.0.0.1:8000
-    }
-    handle /api/public/startups* {
-        reverse_proxy 127.0.0.1:8000
-    }
-    handle /api/public/opportunities* {
-        reverse_proxy 127.0.0.1:8000
-    }
-    handle /api/public/research* {
+    @public path /api/public/overview* /api/public/briefings* /api/public/events* /api/public/trends* /api/public/startups* /api/public/opportunities* /api/public/research*
+    handle @public {
         reverse_proxy 127.0.0.1:8000
     }
 
-    handle /docs {
-        respond 404
-    }
-    handle /docs/* {
-        respond 404
-    }
-    handle /redoc {
-        respond 404
-    }
-    handle /redoc/* {
-        respond 404
-    }
-    handle /openapi.json {
-        respond 404
-    }
-    handle /api/public/* {
-        respond 404
-    }
-
-    # Read-only public edge: do not add a broad proxy fallback here.
+    # Everything else, including /docs, /openapi.json and unknown public paths.
     handle {
         respond 404
     }
 }
 ```
 
-This catch-all 404 is intentional. Do not expose `/api/admin`, `/api/auth`,
-`/healthz`, `/readyz` or future routes through this hostname; use localhost or
-a separate internal service for those checks. The `/sensing` bridge page uses
-`laizheli.cloud/api/sensing/*`, not this host, so it remains available.
+The `@public path` matcher must stay on one line; Caddyfile does not support
+backslash line continuations.
 
 Apply with a backup and validation step:
 
@@ -245,10 +201,7 @@ Apply with a backup and validation step:
 sudo cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak.$(date -u +%Y%m%dT%H%M%SZ)"
 sudoedit /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile
-# On this VPS Caddy is managed outside systemd; use the admin API reload:
-sudo caddy reload --config /etc/caddy/Caddyfile
-# If your installation runs Caddy as a systemd unit instead:
-# sudo systemctl reload caddy
+sudo systemctl reload caddy        # or: sudo caddy reload --config /etc/caddy/Caddyfile
 ```
 
 Verify the edge allowlist and the 404 fallback:
@@ -258,10 +211,6 @@ Verify the edge allowlist and the 404 fallback:
 PUBLIC_BASE=https://api.sensing.laizheli.cloud ./scripts/check-public-api.sh
 curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/docs          # 404
 curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/openapi.json  # 404
-curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/api/admin     # 404
-curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/api/auth      # 404
-curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/healthz       # 404 on public edge
-curl -s -o /dev/null -w '%{http_code}\n' https://api.sensing.laizheli.cloud/api/public/evil # 404
 ```
 
 Rollback:
@@ -269,7 +218,7 @@ Rollback:
 ```bash
 sudo cp /etc/caddy/Caddyfile.bak.<timestamp> /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile
-sudo caddy reload --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
 ```
 
 If validation fails, do **not** reload; restore the backup first. The
